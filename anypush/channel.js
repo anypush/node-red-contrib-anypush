@@ -96,7 +96,7 @@ function messageRequest(msg, config) {
   if (typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() !== '') {
     headers['Idempotency-Key'] = msg.idempotencyKey.trim();
   }
-  return { path: '', headers, body: JSON.stringify(body) };
+  return { path: '', headers, body: JSON.stringify(body), jobStatus: false };
 }
 
 /** The request for a job's exit status: msg.payload is the status (0 to 255), msg.log the text. */
@@ -116,7 +116,7 @@ function jobStatusRequest(msg) {
     headers['Content-Type'] = 'text/plain; charset=utf-8';
     body = log;
   }
-  return { path: `/${status}`, headers, body, status };
+  return { path: `/${status}`, headers, body, status, jobStatus: true };
 }
 
 function parseJson(text) {
@@ -130,9 +130,16 @@ function parseJson(text) {
   }
 }
 
+/** True when a value, at any depth, would reveal the channel address or a token. */
+function revealsChannel(value) {
+  const text = JSON.stringify(value) || '';
+  return /anypush\.app\/h\//i.test(text) || /\b[a-z2-7]{24,52}\b/i.test(text);
+}
+
 /**
  * The part of an anypush answer that is safe to pass on. The 202 answer's status_url contains
- * the channel address, so it (and any other field that carries the address) is left out.
+ * the channel address, so it is left out, and so is any other field that carries the address
+ * or a token, however deeply nested.
  */
 function publicAnswer(parsed) {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -140,7 +147,7 @@ function publicAnswer(parsed) {
   }
   const answer = {};
   for (const [key, value] of Object.entries(parsed)) {
-    if (!(typeof value === 'string' && /anypush\.app\/h\//i.test(value))) {
+    if (!revealsChannel(value)) {
       answer[key] = value;
     }
   }
@@ -157,7 +164,7 @@ function serverMessage(parsed) {
   return typeof message === 'string' && message !== '' ? redact(message) : undefined;
 }
 
-function answerError(statusCode, retryAfter, parsed) {
+function answerError(statusCode, retryAfter, parsed, jobStatus) {
   const retry = retryAfter ? ` Retry after ${retryAfter} seconds.` : '';
   switch (statusCode) {
     case 404:
@@ -167,9 +174,16 @@ function answerError(statusCode, retryAfter, parsed) {
         statusCode,
       );
     case 409:
+      if (jobStatus) {
+        return new AnypushError(
+          'This anypush channel does not take job statuses (a check-in channel answers 409)',
+          '409 check-in channel',
+          statusCode,
+        );
+      }
       return new AnypushError(
-        'This anypush channel does not take job statuses (a check-in channel answers 409)',
-        '409 check-in channel',
+        `anypush answered with HTTP status 409${serverMessage(parsed) ? `: ${serverMessage(parsed)}` : ''}`,
+        '409 error',
         statusCode,
       );
     case 413:
@@ -235,7 +249,7 @@ async function post(token, request) {
   if (response.status >= 200 && response.status < 300) {
     return publicAnswer(parsed);
   }
-  throw answerError(response.status, response.headers.get('retry-after'), parsed);
+  throw answerError(response.status, response.headers.get('retry-after'), parsed, request.jobStatus);
 }
 
 module.exports = {

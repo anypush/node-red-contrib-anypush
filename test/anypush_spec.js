@@ -184,7 +184,7 @@ describe('anypush node', function () {
 
   const refusals = [
     [404, {}, {}, /No anypush channel at this address/, '404 no channel'],
-    [409, {}, {}, /does not take job statuses/, '409 check-in channel'],
+    [409, {}, {}, /HTTP status 409/, '409 error'],
     [413, {}, {}, /too large/, '413 too large'],
     [422, { code: 'app_message_invalid', message: 'The message is required.' }, {}, /refused the message: The message is required\./, '422 refused'],
     [429, {}, { 'Retry-After': '30' }, /Too many messages.*Retry after 30 seconds/, '429 too many'],
@@ -207,6 +207,20 @@ describe('anypush node', function () {
       assert.deepEqual(statuses.at(-1), { fill: 'red', shape: 'ring', text: short });
     });
   }
+
+  it('names the check-in channel on a 409 only in job status mode', async function () {
+    reply = () => answer(409, {});
+    const { errors, statuses } = await send({ payload: 1 }, { props: { mode: 'status' } });
+    assert.match(errors[0][0].message, /does not take job statuses/);
+    assert.equal(statuses.at(-1).text, '409 check-in channel');
+  });
+
+  it('leaves out any answer field that carries the address or a token, at any depth', async function () {
+    reply = (url) =>
+      answer(202, { id: 1, duplicate: false, links: { status: `${url}/messages/1` }, channel: TOKEN, note: 'kept' });
+    const { msg } = await send({ payload: 'x' });
+    assert.deepEqual(msg.payload, { id: 1, duplicate: false, note: 'kept' });
+  });
 
   it('reports a network failure without the URL that fetch put in its error', async function () {
     reply = (url) => {

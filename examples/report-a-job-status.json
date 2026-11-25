@@ -1,0 +1,61 @@
+[
+  {
+    "id": "b2c0de0000000001",
+    "type": "inject",
+    "name": "Every 5 minutes: status 0",
+    "props": [
+      { "p": "payload" }
+    ],
+    "repeat": "300",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "0",
+    "payloadType": "num",
+    "x": 170,
+    "y": 80,
+    "wires": [["b2c0de0000000002"]]
+  },
+  {
+    "id": "b2c0de0000000002",
+    "type": "anypush",
+    "name": "Heartbeat",
+    "channel": "b2c0de0000000009",
+    "mode": "status",
+    "title": "",
+    "priority": "normal",
+    "url": "",
+    "x": 380,
+    "y": 80,
+    "wires": [["b2c0de0000000003"]]
+  },
+  {
+    "id": "b2c0de0000000003",
+    "type": "debug",
+    "name": "anypush answer",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 570,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "b2c0de0000000004",
+    "type": "comment",
+    "name": "Status 0 is a silent heartbeat: when Node-RED stops, the heartbeats stop",
+    "info": "In job status mode msg.payload is the exit status (0 to 255) and msg.log the text. 1 to 255 sends a high-priority alert. Open the anypush node, edit the channel and paste your channel address.",
+    "x": 300,
+    "y": 30,
+    "wires": []
+  },
+  {
+    "id": "b2c0de0000000009",
+    "type": "anypush-channel",
+    "name": "My channel"
+  }
+]

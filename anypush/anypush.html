@@ -1,0 +1,186 @@
+<script type="text/javascript">
+  RED.nodes.registerType('anypush-channel', {
+    category: 'config',
+    defaults: {
+      name: { value: '' },
+    },
+    credentials: {
+      address: { type: 'password' },
+    },
+    label: function () {
+      return this.name || 'anypush channel';
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="anypush-channel">
+  <div class="form-row">
+    <label for="node-config-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-config-input-name" placeholder="Name" />
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-address"><i class="fa fa-key"></i> Address</label>
+    <input
+      type="password"
+      id="node-config-input-address"
+      placeholder="https://anypush.app/h/YOUR_CHANNEL_TOKEN"
+      autocomplete="off"
+    />
+  </div>
+  <div class="form-tips">
+    The channel address from the anypush app, or the token alone. Anyone who has it can push to your phone, so
+    keep it secret: Node-RED stores it encrypted with the credentials and leaves it out of exported flows.
+  </div>
+</script>
+
+<script type="text/html" data-help-name="anypush-channel">
+  <p>An anypush channel: the address that the <code>anypush</code> node sends to.</p>
+  <h3>Properties</h3>
+  <dl class="message-properties">
+    <dt>Name <span class="property-type">string</span></dt>
+    <dd>A name for the channel in the editor.</dd>
+    <dt>Address <span class="property-type">string</span></dt>
+    <dd>
+      The channel address from the anypush app, <code>https://anypush.app/h/</code> followed by the token, or the
+      token alone.
+    </dd>
+  </dl>
+  <h3>Details</h3>
+  <p>
+    The address is a secret: anyone who has it can push to your phone. It is kept in the node's credentials, which
+    Node-RED stores encrypted and leaves out of exported flows. The node never writes it to a message, a status or
+    the log.
+  </p>
+</script>
+
+<script type="text/javascript">
+  RED.nodes.registerType('anypush', {
+    category: 'network',
+    color: '#8FD5B8',
+    defaults: {
+      name: { value: '' },
+      channel: { value: '', type: 'anypush-channel', required: true },
+      mode: { value: 'message' },
+      title: { value: '' },
+      priority: { value: 'normal' },
+      url: {
+        value: '',
+        validate: function (v) {
+          return !v || /^https?:\/\/\S+$/i.test(v);
+        },
+      },
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: 'anypush-bell.svg',
+    paletteLabel: 'anypush',
+    label: function () {
+      return this.name || (this.mode === 'status' ? 'anypush job status' : 'anypush');
+    },
+    labelStyle: function () {
+      return this.name ? 'node_label_italic' : '';
+    },
+    oneditprepare: function () {
+      function showFields() {
+        var message = $('#node-input-mode').val() !== 'status';
+        $('.anypush-message-row').toggle(message);
+        $('.anypush-status-tip').toggle(!message);
+      }
+      $('#node-input-mode').on('change', showFields);
+      showFields();
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="anypush">
+  <div class="form-row">
+    <label for="node-input-channel"><i class="fa fa-bell"></i> Channel</label>
+    <input type="text" id="node-input-channel" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-mode"><i class="fa fa-random"></i> Send</label>
+    <select id="node-input-mode">
+      <option value="message">msg.payload as a message</option>
+      <option value="status">msg.payload as a job status</option>
+    </select>
+  </div>
+  <div class="form-row anypush-message-row">
+    <label for="node-input-title"><i class="fa fa-header"></i> Title</label>
+    <input type="text" id="node-input-title" placeholder="msg.topic" />
+  </div>
+  <div class="form-row anypush-message-row">
+    <label for="node-input-priority"><i class="fa fa-flag"></i> Priority</label>
+    <select id="node-input-priority">
+      <option value="low">low</option>
+      <option value="normal">normal</option>
+      <option value="high">high</option>
+    </select>
+  </div>
+  <div class="form-row anypush-message-row">
+    <label for="node-input-url"><i class="fa fa-link"></i> URL</label>
+    <input type="text" id="node-input-url" placeholder="https://example.com/logs/42" />
+  </div>
+  <div class="form-tips anypush-status-tip">
+    <code>msg.payload</code> is the exit status (0 to 255) and <code>msg.log</code> the text. 0 is a silent
+    heartbeat; 1 to 255 sends an alert.
+  </div>
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+    <input type="text" id="node-input-name" placeholder="Name" />
+  </div>
+</script>
+
+<script type="text/html" data-help-name="anypush">
+  <p>Sends a push notification, or a job's exit status, to an anypush channel on your Android phone.</p>
+
+  <h3>Inputs</h3>
+  <p>When <b>Send</b> is <i>msg.payload as a message</i>:</p>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">string | object | number | buffer</span></dt>
+    <dd>The message, 1 to 4096 characters. An object is sent as its JSON text.</dd>
+    <dt class="optional">topic <span class="property-type">string</span></dt>
+    <dd>The title, when the node's <b>Title</b> is empty. At most 256 characters.</dd>
+    <dt class="optional">priority <span class="property-type">string</span></dt>
+    <dd><code>low</code>, <code>normal</code> or <code>high</code>. Overrides the node's <b>Priority</b>.</dd>
+    <dt class="optional">url <span class="property-type">string</span></dt>
+    <dd>An http or https link, opened when the notification is tapped. Overrides the node's <b>URL</b>.</dd>
+    <dt class="optional">idempotencyKey <span class="property-type">string</span></dt>
+    <dd>
+      The same key on the same channel within a day sends once; anypush answers the first message again with
+      <code>duplicate: true</code>. Set one per message if your flow retries.
+    </dd>
+  </dl>
+  <p>When <b>Send</b> is <i>msg.payload as a job status</i>:</p>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">number | string</span></dt>
+    <dd>
+      The job's exit status as a shell prints it (<code>$?</code>), 0 to 255. <code>0</code> is a silent heartbeat:
+      no notification, and it restarts the channel's "tell me when this goes quiet" clock. <code>1</code> to
+      <code>255</code> is a high-priority alert "Exited with status N", at most once an hour per status.
+    </dd>
+    <dt class="optional">log <span class="property-type">string</span></dt>
+    <dd>The end of the job's log, shown as the alert's text.</dd>
+  </dl>
+
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">object</span></dt>
+    <dd>
+      anypush's answer, for example <code>{"id": 1042, "duplicate": false}</code>. The answer's
+      <code>status_url</code> is left out, because it contains the channel address.
+    </dd>
+  </dl>
+
+  <h3>Details</h3>
+  <p>
+    The node shows a green dot when anypush took the message, and a red ring when it did not. Errors go to a
+    <code>catch</code> node with the message: no channel at this address (404), not a job status channel (409), too
+    large (413), a field refused (422), too many messages (429, with the seconds to wait), or briefly unavailable
+    (503). Errors never contain the channel address.
+  </p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://anypush.app">anypush</a></li>
+    <li><a href="https://anypush.app/webhooks">anypush scripts and webhooks</a></li>
+  </ul>
+</script>

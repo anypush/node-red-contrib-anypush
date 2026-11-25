@@ -1,0 +1,62 @@
+[
+  {
+    "id": "a1c0de0000000001",
+    "type": "inject",
+    "name": "Backup failed",
+    "props": [
+      { "p": "payload" },
+      { "p": "topic", "vt": "str" }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "nightly-backup",
+    "payload": "Backup failed on nas",
+    "payloadType": "str",
+    "x": 150,
+    "y": 80,
+    "wires": [["a1c0de0000000002"]]
+  },
+  {
+    "id": "a1c0de0000000002",
+    "type": "anypush",
+    "name": "",
+    "channel": "a1c0de0000000009",
+    "mode": "message",
+    "title": "",
+    "priority": "high",
+    "url": "",
+    "x": 360,
+    "y": 80,
+    "wires": [["a1c0de0000000003"]]
+  },
+  {
+    "id": "a1c0de0000000003",
+    "type": "debug",
+    "name": "anypush answer",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 560,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "a1c0de0000000004",
+    "type": "comment",
+    "name": "Open the anypush node, edit the channel and paste your channel address",
+    "info": "The address comes from the anypush app: https://anypush.app/h/ followed by the token. It is a secret, so it is not part of this example.",
+    "x": 290,
+    "y": 30,
+    "wires": []
+  },
+  {
+    "id": "a1c0de0000000009",
+    "type": "anypush-channel",
+    "name": "My channel"
+  }
+]

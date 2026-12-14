@@ -65,14 +65,16 @@ a typed reply, or both. With a wait, the node holds the message until the answer
 | `msg.payload` | the question, 1 to 4096 characters |
 | node **Answers**, or `msg.choices` (an array, or a string split at commas) | 2 to 8 answers to tap, each at most 32 characters |
 | node **Typed reply**, or `msg.reply` | `true`: the person may type an answer, alone or beside the answers to tap |
-| node **Default**, or `msg.default` | one of the answers: the answer when the question expires and nobody answered |
+| node **Default**, or `msg.default` | one of the answers: the answer when the wait runs out or the question expires and nobody answered |
 | node **Expires**, or `msg.expires` | how long the question stays open, such as `30m` or `2h` (24 hours when empty, at most 7 days) |
 | node **Wait**, or `msg.wait` | seconds to hold the message for the answer, 0 to 900; with 0 the node returns at once |
 | `msg.ring`, `msg.image`, `msg.idempotencyKey` | as for a message; the key makes a retry wait on the same question |
 
 Output, when someone answered: `msg.payload` is `{"id": 2143, "answer": "Deploy", "timed_out": false, "ask": {...}}`.
-When the wait runs out, `timed_out` is `true` and there is no `answer` yet: the question stays open on the phone until
-it expires. A default applies only when the question expires, not when the wait runs out. Treat "no answer" as no.
+When the wait runs out, `timed_out` is `true`. With a default the question closes with it: `answer` is the default and
+`ask.answered_via` is `default`, so a timer's answer is told from a person's. Without one there is no `answer` yet and
+the question stays open on the phone until it expires. Choose the safe answer as the default, and treat "no answer" as
+no.
 A typed reply is free text from a person: compare it, and do not run it as code or put it into a shell command.
 
 **Send msg.payload as a question's id, for its answer**: `msg.payload` is the `id` an ask returned; the node reads the

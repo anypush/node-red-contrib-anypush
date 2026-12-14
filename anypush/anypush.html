@@ -219,7 +219,7 @@
     <dd><code>true</code> lets the person type an answer, alone or beside the answers to tap.</dd>
     <dt class="optional">default, expires, wait</dt>
     <dd>
-      The answer when the question expires and nobody answered (one of the choices); how long it stays open
+      The answer when the wait runs out or the question expires and nobody answered (one of the choices; the answer then says <code>ask.answered_via: default</code>); how long it stays open
       (<code>30m</code>, <code>2h</code>; at most 7 days); and how many seconds the node holds the message for the
       answer (0 to 900). With a wait of 0 the node returns at once with the question's id. A typed reply is free
       text from a person: compare it, and do not run it as code.

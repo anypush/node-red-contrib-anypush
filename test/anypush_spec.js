@@ -306,6 +306,14 @@ describe('anypush node', function () {
       assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'asked, no answer yet' });
     });
 
+    it('says when the default answered because the wait ran out', async function () {
+      reply = () =>
+        answer(200, { id: 9, answer: 'Hold', timed_out: true, ask: { status: 'expired', answered_via: 'default' } });
+      const { msg, statuses } = await send({ payload: 'Deploy?' }, { props: { ...props, wait: 5 } });
+      assert.equal(msg.payload.answer, 'Hold');
+      assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'no answer in time, default used' });
+    });
+
     it('refuses a question nobody can answer, before sending', async function () {
       for (const [msg, p] of [
         [{ payload: 'q' }, { mode: 'ask' }],

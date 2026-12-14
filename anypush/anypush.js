@@ -56,7 +56,14 @@ module.exports = function (RED) {
 
         let text = node.mode === 'status' ? `status ${request.status} sent` : 'sent';
         if (node.mode === 'ask') {
-          text = answer.timed_out === true ? 'asked, no answer yet' : answer.answer !== undefined ? 'answered' : 'asked';
+          const viaDefault = answer.ask && answer.ask.answered_via === 'default';
+          text = viaDefault
+            ? 'no answer in time, default used'
+            : answer.timed_out === true && answer.answer === undefined
+              ? 'asked, no answer yet'
+              : answer.answer !== undefined
+                ? 'answered'
+                : 'asked';
         } else if (node.mode === 'answer') {
           text = answer.ask && answer.ask.answer !== undefined ? 'answered' : 'no answer yet';
         }

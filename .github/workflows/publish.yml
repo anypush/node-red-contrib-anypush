@@ -1,0 +1,26 @@
+# Publishes this package to npm when a version tag is pushed (git tag 0.2.0 && git push origin 0.2.0), with a
+# provenance statement, through npm's trusted publishing (OIDC): no token is stored in this repository.
+# One-time setup on npmjs.com: the package's settings, Trusted Publisher, GitHub Actions, owner anypush,
+# repository node-red-contrib-anypush, workflow publish.yml.
+name: Publish
+on:
+  push:
+    tags: ['*.*.*']
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: The tag is the package's version
+        run: test "$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm publish --provenance --access public

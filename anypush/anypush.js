@@ -19,11 +19,18 @@ module.exports = function (RED) {
     RED.nodes.createNode(this, config);
     const node = this;
     node.channel = RED.nodes.getNode(config.channel);
-    node.mode = config.mode === 'status' ? 'status' : 'message';
+    node.mode = ['status', 'ask', 'answer'].includes(config.mode) ? config.mode : 'message';
     node.config = {
       title: config.title || '',
       priority: config.priority || 'normal',
       url: config.url || '',
+      ring: config.ring === true,
+      image: config.image || '',
+      choices: config.choices || '',
+      reply: config.reply === true,
+      defaultAnswer: config.defaultAnswer || '',
+      expires: config.expires || '',
+      wait: config.wait === undefined || config.wait === '' ? 0 : config.wait,
     };
 
     node.on('input', async function (msg, send, done) {
@@ -35,11 +42,24 @@ module.exports = function (RED) {
         if (token === undefined) {
           throw new channel.AnypushError(channel.INVALID_ADDRESS_MESSAGE, 'invalid address');
         }
-        const request =
-          node.mode === 'status' ? channel.jobStatusRequest(msg) : channel.messageRequest(msg, node.config);
+        const builders = {
+          status: () => channel.jobStatusRequest(msg),
+          ask: () => channel.askRequest(msg, node.config),
+          answer: () => channel.answerRequest(msg, node.config),
+          message: () => channel.messageRequest(msg, node.config),
+        };
+        const request = builders[node.mode]();
+        if (request.timeoutMs > 15000) {
+          node.status({ fill: 'blue', shape: 'ring', text: 'waiting for the answer' });
+        }
         const answer = await channel.post(token, request);
 
         let text = node.mode === 'status' ? `status ${request.status} sent` : 'sent';
+        if (node.mode === 'ask') {
+          text = answer.timed_out === true ? 'asked, no answer yet' : answer.answer !== undefined ? 'answered' : 'asked';
+        } else if (node.mode === 'answer') {
+          text = answer.ask && answer.ask.answer !== undefined ? 'answered' : 'no answer yet';
+        }
         if (answer.duplicate === true) {
           text = 'duplicate, not sent again';
         }

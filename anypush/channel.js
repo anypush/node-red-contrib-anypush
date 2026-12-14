@@ -9,6 +9,9 @@ const { version } = require('../package.json');
 const USER_AGENT = `anypush-node-red/${version}`;
 const CHANNEL_ORIGIN = 'https://anypush.app/h/';
 const TIMEOUT_MS = 15000;
+// A held request (an ask with a wait, or a read with a wait) gets its wait and this margin.
+const HELD_MARGIN_MS = 30000;
+const MAX_WAIT_SECONDS = 900;
 const PRIORITIES = ['low', 'normal', 'high'];
 
 const INVALID_ADDRESS_MESSAGE =
@@ -64,6 +67,36 @@ function isHttpUrl(value) {
   return /^https?:\/\/\S+$/i.test(value);
 }
 
+function isHttpsUrl(value) {
+  return typeof value === 'string' && /^https:\/\/\S+$/i.test(value);
+}
+
+/** The ring and picture fields of a message or a question: msg.ring and msg.image override the node. */
+function ringAndImage(msg, config, body) {
+  const ring = msg.ring !== undefined ? msg.ring : config.ring;
+  if (ring === true) {
+    body.ring = true;
+  }
+  const image = msg.image !== undefined && msg.image !== '' ? msg.image : config.image || '';
+  if (image !== '') {
+    if (!isHttpsUrl(image)) {
+      throw new AnypushError('The picture must be an https address (a PNG, JPEG or WebP of at most 5 MB)', 'bad picture');
+    }
+    body.image = image;
+  }
+}
+
+function waitSeconds(value) {
+  const wait = typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : value;
+  if (wait === undefined || wait === '' || wait === null) {
+    return 0;
+  }
+  if (typeof wait !== 'number' || !Number.isInteger(wait) || wait < 0 || wait > MAX_WAIT_SECONDS) {
+    throw new AnypushError(`The wait must be a whole number of seconds from 0 to ${MAX_WAIT_SECONDS}`, 'bad wait');
+  }
+  return wait;
+}
+
 /**
  * The request for a message: msg.payload is the message (objects as JSON). The title is the
  * node's title, or msg.topic when the node has none. msg.priority and msg.url override the
@@ -92,11 +125,101 @@ function messageRequest(msg, config) {
   if (url !== '') {
     body.url = url;
   }
+  ringAndImage(msg, config, body);
   const headers = { 'Content-Type': 'application/json' };
   if (typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() !== '') {
     headers['Idempotency-Key'] = msg.idempotencyKey.trim();
   }
-  return { path: '', headers, body: JSON.stringify(body), jobStatus: false };
+  return { method: 'POST', path: '', headers, body: JSON.stringify(body), jobStatus: false, timeoutMs: TIMEOUT_MS };
+}
+
+/** The answers to tap: an array, or a string separated by commas. */
+function choicesFrom(value) {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  return list.map((choice) => (typeof choice === 'string' ? choice.trim() : '')).filter((choice) => choice !== '');
+}
+
+/**
+ * The request for a question: msg.payload is the question. The answers to tap, the typed reply,
+ * the default, the expiry and the wait come from the node; msg.choices, msg.reply, msg.default,
+ * msg.expires and msg.wait override them. With a wait the node holds the message until the answer
+ * comes; msg.idempotencyKey makes a retry wait on the same question.
+ */
+function askRequest(msg, config) {
+  const message = asText(msg.payload);
+  if (message.trim() === '') {
+    throw new AnypushError('msg.payload is empty: anypush needs a question of 1 to 4096 characters', 'empty question');
+  }
+  const title = config.title ? config.title : asText(msg.topic);
+  const choices = choicesFrom(msg.choices !== undefined ? msg.choices : config.choices);
+  const reply = msg.reply !== undefined ? msg.reply === true : config.reply === true;
+  if (choices.length === 0 && !reply) {
+    throw new AnypushError('A question needs answers to tap (2 to 8) or a typed reply', 'no answers');
+  }
+  if (choices.length > 0 && (choices.length < 2 || choices.length > 8)) {
+    throw new AnypushError('A question takes 2 to 8 answers to tap', 'bad answers');
+  }
+  if (choices.some((choice) => choice.length > 32)) {
+    throw new AnypushError('An answer to tap is at most 32 characters', 'bad answers');
+  }
+  const defaultAnswer = msg.default !== undefined ? msg.default : config.defaultAnswer || '';
+  if (defaultAnswer !== '' && !choices.includes(defaultAnswer)) {
+    throw new AnypushError('The default answer must be one of the answers', 'bad default');
+  }
+  const expires = msg.expires !== undefined ? msg.expires : config.expires || '';
+  const wait = waitSeconds(msg.wait !== undefined ? msg.wait : config.wait);
+
+  const ask = {};
+  if (choices.length > 0) {
+    ask.choices = choices;
+  }
+  if (reply) {
+    ask.reply = true;
+  }
+  if (defaultAnswer !== '') {
+    ask.default = defaultAnswer;
+  }
+  if (expires !== '') {
+    ask.expires = expires;
+  }
+  if (wait > 0) {
+    ask.wait = wait;
+  }
+  const body = { message, ask };
+  if (title !== '') {
+    body.title = title;
+  }
+  ringAndImage(msg, config, body);
+  const headers = { 'Content-Type': 'application/json' };
+  if (typeof msg.idempotencyKey === 'string' && msg.idempotencyKey.trim() !== '') {
+    headers['Idempotency-Key'] = msg.idempotencyKey.trim();
+  }
+  return {
+    method: 'POST',
+    path: '',
+    headers,
+    body: JSON.stringify(body),
+    jobStatus: false,
+    timeoutMs: wait > 0 ? wait * 1000 + HELD_MARGIN_MS : TIMEOUT_MS,
+  };
+}
+
+/** The request for a question's answer: msg.payload is the message id the ask returned. */
+function answerRequest(msg, config) {
+  const raw = msg.payload;
+  const id = typeof raw === 'string' && /^\s*\d+\s*$/.test(raw) ? Number(raw) : raw;
+  if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) {
+    throw new AnypushError('In answer mode msg.payload must be the message id that the ask returned', 'bad id');
+  }
+  const wait = waitSeconds(msg.wait !== undefined ? msg.wait : config.wait);
+  return {
+    method: 'GET',
+    path: `/messages/${id}${wait > 0 ? `?wait=${wait}` : ''}`,
+    headers: {},
+    body: undefined,
+    jobStatus: false,
+    timeoutMs: wait > 0 ? wait * 1000 + HELD_MARGIN_MS : TIMEOUT_MS,
+  };
 }
 
 /** The request for a job's exit status: msg.payload is the status (0 to 255), msg.log the text. */
@@ -116,7 +239,7 @@ function jobStatusRequest(msg) {
     headers['Content-Type'] = 'text/plain; charset=utf-8';
     body = log;
   }
-  return { path: `/${status}`, headers, body, status, jobStatus: true };
+  return { method: 'POST', path: `/${status}`, headers, body, status, jobStatus: true, timeoutMs: TIMEOUT_MS };
 }
 
 function parseJson(text) {
@@ -147,7 +270,16 @@ function publicAnswer(parsed) {
   }
   const answer = {};
   for (const [key, value] of Object.entries(parsed)) {
-    if (!revealsChannel(value)) {
+    if (key === 'answer') {
+      // What a person tapped or typed: a long word in a typed reply must not make it disappear.
+      answer[key] = value;
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      const inner = publicAnswer(value);
+      // An object that held nothing but the address goes entirely.
+      if (Object.keys(inner).length > 0 || Object.keys(value).length === 0) {
+        answer[key] = inner;
+      }
+    } else if (!revealsChannel(value)) {
       answer[key] = value;
     }
   }
@@ -218,9 +350,9 @@ function answerError(statusCode, retryAfter, parsed, jobStatus) {
 }
 
 /** Why fetch failed, from its error code only: fetch's own message can contain the URL. */
-function networkReason(error) {
+function networkReason(error, timeoutMs) {
   if (error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-    return `no answer within ${TIMEOUT_MS / 1000} seconds`;
+    return `no answer within ${Math.round(timeoutMs / 1000)} seconds`;
   }
   const code = error && error.cause && error.cause.code;
   if (typeof code === 'string' && /^[A-Z0-9_]+$/.test(code)) {
@@ -236,14 +368,14 @@ async function post(token, request) {
   let text;
   try {
     response = await fetch(`${CHANNEL_ORIGIN}${token}${request.path}`, {
-      method: 'POST',
+      method: request.method || 'POST',
       headers,
       body: request.body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(request.timeoutMs || TIMEOUT_MS),
     });
     text = await response.text();
   } catch (error) {
-    throw new AnypushError(`Could not reach anypush: ${networkReason(error)}`, 'unreachable');
+    throw new AnypushError(`Could not reach anypush: ${networkReason(error, request.timeoutMs || TIMEOUT_MS)}`, 'unreachable');
   }
   const parsed = parseJson(text);
   if (response.status >= 200 && response.status < 300) {
@@ -258,6 +390,8 @@ module.exports = {
   AnypushError,
   channelToken,
   messageRequest,
+  askRequest,
+  answerRequest,
   jobStatusRequest,
   publicAnswer,
   post,

@@ -1,13 +1,14 @@
 {
   "name": "node-red-contrib-anypush",
   "version": "0.1.0",
-  "description": "Node-RED nodes for anypush: send push notifications and job exit statuses to an anypush channel on your Android phone",
+  "description": "Node-RED nodes for anypush: send push notifications and job exit statuses to an anypush channel on your Android phone or iPhone",
   "keywords": [
     "node-red",
     "anypush",
     "push notification",
     "notification",
     "android",
+    "ios",
     "heartbeat"
   ],
   "license": "MIT",

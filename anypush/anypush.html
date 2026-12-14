@@ -69,22 +69,47 @@
           return !v || /^https?:\/\/\S+$/i.test(v);
         },
       },
+      ring: { value: false },
+      image: {
+        value: '',
+        validate: function (v) {
+          return !v || /^https:\/\/\S+$/i.test(v);
+        },
+      },
+      choices: { value: '' },
+      reply: { value: false },
+      defaultAnswer: { value: '' },
+      expires: { value: '' },
+      wait: {
+        value: 60,
+        validate: function (v) {
+          return v === '' || v === undefined || (/^\d+$/.test(String(v)) && Number(v) >= 0 && Number(v) <= 900);
+        },
+      },
     },
     inputs: 1,
     outputs: 1,
     icon: 'anypush-bell.svg',
     paletteLabel: 'anypush',
     label: function () {
-      return this.name || (this.mode === 'status' ? 'anypush job status' : 'anypush');
+      var labels = { status: 'anypush job status', ask: 'anypush ask', answer: 'anypush answer' };
+      return this.name || labels[this.mode] || 'anypush';
     },
     labelStyle: function () {
       return this.name ? 'node_label_italic' : '';
     },
     oneditprepare: function () {
       function showFields() {
-        var message = $('#node-input-mode').val() !== 'status';
-        $('.anypush-message-row').toggle(message);
-        $('.anypush-status-tip').toggle(!message);
+        var mode = $('#node-input-mode').val();
+        var message = mode === 'message';
+        var ask = mode === 'ask';
+        $('.anypush-message-row').toggle(message || ask);
+        $('.anypush-send-row').toggle(message);
+        $('.anypush-ask-row').toggle(ask);
+        $('.anypush-wait-row').toggle(ask || mode === 'answer');
+        $('.anypush-extras-row').toggle(message || ask);
+        $('.anypush-status-tip').toggle(mode === 'status');
+        $('.anypush-answer-tip').toggle(mode === 'answer');
       }
       $('#node-input-mode').on('change', showFields);
       showFields();
@@ -101,6 +126,8 @@
     <label for="node-input-mode"><i class="fa fa-random"></i> Send</label>
     <select id="node-input-mode">
       <option value="message">msg.payload as a message</option>
+      <option value="ask">msg.payload as a question, with the answer</option>
+      <option value="answer">msg.payload as a question's id, for its answer</option>
       <option value="status">msg.payload as a job status</option>
     </select>
   </div>
@@ -108,7 +135,27 @@
     <label for="node-input-title"><i class="fa fa-header"></i> Title</label>
     <input type="text" id="node-input-title" placeholder="msg.topic" />
   </div>
-  <div class="form-row anypush-message-row">
+  <div class="form-row anypush-ask-row">
+    <label for="node-input-choices"><i class="fa fa-list"></i> Answers</label>
+    <input type="text" id="node-input-choices" placeholder="Deploy, Hold (2 to 8, or msg.choices)" />
+  </div>
+  <div class="form-row anypush-ask-row">
+    <label for="node-input-reply"><i class="fa fa-keyboard-o"></i> Typed reply</label>
+    <input type="checkbox" id="node-input-reply" style="width: auto; vertical-align: top" />
+  </div>
+  <div class="form-row anypush-ask-row">
+    <label for="node-input-defaultAnswer"><i class="fa fa-check"></i> Default</label>
+    <input type="text" id="node-input-defaultAnswer" placeholder="one of the answers, when the question expires" />
+  </div>
+  <div class="form-row anypush-ask-row">
+    <label for="node-input-expires"><i class="fa fa-clock-o"></i> Expires</label>
+    <input type="text" id="node-input-expires" placeholder="30m (24 hours when empty)" />
+  </div>
+  <div class="form-row anypush-wait-row">
+    <label for="node-input-wait"><i class="fa fa-hourglass"></i> Wait (s)</label>
+    <input type="text" id="node-input-wait" placeholder="0 to 900" />
+  </div>
+  <div class="form-row anypush-send-row">
     <label for="node-input-priority"><i class="fa fa-flag"></i> Priority</label>
     <select id="node-input-priority">
       <option value="low">low</option>
@@ -116,9 +163,21 @@
       <option value="high">high</option>
     </select>
   </div>
-  <div class="form-row anypush-message-row">
+  <div class="form-row anypush-send-row">
     <label for="node-input-url"><i class="fa fa-link"></i> URL</label>
     <input type="text" id="node-input-url" placeholder="https://example.com/logs/42" />
+  </div>
+  <div class="form-row anypush-extras-row">
+    <label for="node-input-ring"><i class="fa fa-bell-o"></i> Ring</label>
+    <input type="checkbox" id="node-input-ring" style="width: auto; vertical-align: top" />
+  </div>
+  <div class="form-row anypush-extras-row">
+    <label for="node-input-image"><i class="fa fa-picture-o"></i> Picture</label>
+    <input type="text" id="node-input-image" placeholder="https://example.com/snapshots/door.png (or msg.image)" />
+  </div>
+  <div class="form-tips anypush-answer-tip">
+    <code>msg.payload</code> is the id that an ask returned. With a wait the node holds the message until the
+    answer comes; the answer is in <code>msg.payload.ask.answer</code>.
   </div>
   <div class="form-tips anypush-status-tip">
     <code>msg.payload</code> is the exit status (0 to 255) and <code>msg.log</code> the text. 0 is a silent
@@ -131,7 +190,7 @@
 </script>
 
 <script type="text/html" data-help-name="anypush">
-  <p>Sends a push notification, or a job's exit status, to an anypush channel on your Android phone.</p>
+  <p>Sends a push notification, or a job's exit status, to an anypush channel on your Android phone or iPhone, or asks a question and returns the answer.</p>
 
   <h3>Inputs</h3>
   <p>When <b>Send</b> is <i>msg.payload as a message</i>:</p>
@@ -150,6 +209,29 @@
       <code>duplicate: true</code>. Set one per message if your flow retries.
     </dd>
   </dl>
+  <p>When <b>Send</b> is <i>msg.payload as a question</i>:</p>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">string</span></dt>
+    <dd>The question, 1 to 4096 characters.</dd>
+    <dt class="optional">choices <span class="property-type">array | string</span></dt>
+    <dd>2 to 8 answers to tap, each at most 32 characters; a string is split at commas. Overrides <b>Answers</b>.</dd>
+    <dt class="optional">reply <span class="property-type">boolean</span></dt>
+    <dd><code>true</code> lets the person type an answer, alone or beside the answers to tap.</dd>
+    <dt class="optional">default, expires, wait</dt>
+    <dd>
+      The answer when the question expires and nobody answered (one of the choices); how long it stays open
+      (<code>30m</code>, <code>2h</code>; at most 7 days); and how many seconds the node holds the message for the
+      answer (0 to 900). With a wait of 0 the node returns at once with the question's id. A typed reply is free
+      text from a person: compare it, and do not run it as code.
+    </dd>
+    <dt class="optional">ring, image</dt>
+    <dd>
+      <code>ring: true</code> makes the phone ring, for what cannot wait; <code>image</code> is the https address of a
+      PNG, JPEG or WebP picture of at most 5 MB. Both also work when sending a message.
+    </dd>
+  </dl>
+  <p>When <b>Send</b> is <i>msg.payload as a question's id</i>, <code>payload</code> is the <code>id</code> an ask
+    returned, and <code>wait</code> holds the read for an answer that has not come yet.</p>
   <p>When <b>Send</b> is <i>msg.payload as a job status</i>:</p>
   <dl class="message-properties">
     <dt>payload <span class="property-type">number | string</span></dt>
@@ -166,7 +248,8 @@
   <dl class="message-properties">
     <dt>payload <span class="property-type">object</span></dt>
     <dd>
-      anypush's answer, for example <code>{"id": 1042, "duplicate": false}</code>. The answer's
+      anypush's answer, for example <code>{"id": 1042, "duplicate": false}</code>. For a question with a wait it has
+      the person's <code>answer</code> and <code>timed_out</code>. The answer's
       <code>status_url</code> is left out, because it contains the channel address.
     </dd>
   </dl>

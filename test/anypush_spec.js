@@ -240,4 +240,105 @@ describe('anypush node', function () {
     await send({ payload: 'x' }, { address: ` ${TOKEN}\n` });
     assert.equal(requests[0].url, ADDRESS);
   });
+
+  it('sends a ring and a picture with a message, and refuses a picture that is not https', async function () {
+    await send({ payload: 'Someone at the door', ring: true, image: 'https://example.com/snapshots/door.png' });
+    assert.deepEqual(JSON.parse(requests[0].body), {
+      message: 'Someone at the door',
+      priority: 'normal',
+      ring: true,
+      image: 'https://example.com/snapshots/door.png',
+    });
+    requests.length = 0;
+    await helper.unload();
+    const { errors } = await send({ payload: 'x', image: 'http://example.com/a.png' });
+    assert.equal(requests.length, 0);
+    assert.match(errors[0][0].message, /https address/);
+  });
+
+  describe('ask mode', function () {
+    const props = { mode: 'ask', choices: 'Deploy, Hold', defaultAnswer: 'Hold', expires: '30m', wait: 120 };
+
+    it('posts the question, holds it for the wait, and outputs the answer without status_url', async function () {
+      reply = (url) =>
+        answer(200, {
+          id: 77,
+          answer: 'Deploy',
+          timed_out: false,
+          status_url: `${url}/messages/77`,
+          ask: { status: 'answered', answer: 'Deploy' },
+        });
+      const { msg, statuses } = await send({ payload: 'Deploy build 412?', idempotencyKey: 'b412' }, { props });
+      assert.equal(requests[0].method, 'POST');
+      assert.equal(requests[0].headers['Idempotency-Key'], 'b412');
+      assert.deepEqual(JSON.parse(requests[0].body), {
+        message: 'Deploy build 412?',
+        ask: { choices: ['Deploy', 'Hold'], default: 'Hold', expires: '30m', wait: 120 },
+      });
+      assert.deepEqual(msg.payload, {
+        id: 77,
+        answer: 'Deploy',
+        timed_out: false,
+        ask: { status: 'answered', answer: 'Deploy' },
+      });
+      assert.deepEqual(statuses[0], { fill: 'blue', shape: 'ring', text: 'waiting for the answer' });
+      assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'answered' });
+    });
+
+    it('lets msg.choices, msg.reply and msg.wait override the node', async function () {
+      await send(
+        { payload: 'Which one?', choices: ['A', 'B', 'C'], reply: true, wait: 0 },
+        { props: { ...props, defaultAnswer: '' } },
+      );
+      assert.deepEqual(JSON.parse(requests[0].body).ask, { choices: ['A', 'B', 'C'], reply: true, expires: '30m' });
+    });
+
+    it('keeps a typed reply that looks like a token', async function () {
+      reply = () => answer(200, { id: 5, answer: 'electroencephalographically' });
+      const { msg } = await send({ payload: 'Why?' }, { props: { mode: 'ask', reply: true, wait: 0 } });
+      assert.equal(msg.payload.answer, 'electroencephalographically');
+    });
+
+    it('says when the wait ran out and nobody had answered', async function () {
+      reply = () => answer(200, { id: 8, timed_out: true, ask: { status: 'waiting' } });
+      const { msg, statuses } = await send({ payload: 'Home?' }, { props: { ...props, wait: 5 } });
+      assert.equal(msg.payload.timed_out, true);
+      assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'asked, no answer yet' });
+    });
+
+    it('refuses a question nobody can answer, before sending', async function () {
+      for (const [msg, p] of [
+        [{ payload: 'q' }, { mode: 'ask' }],
+        [{ payload: 'q' }, { ...props, choices: 'Only one' }],
+        [{ payload: 'q' }, { ...props, defaultAnswer: 'Maybe' }],
+        [{ payload: 'q', wait: 901 }, props],
+        [{ payload: '  ' }, props],
+      ]) {
+        requests.length = 0;
+        await helper.unload();
+        const { errors } = await send(msg, { props: p });
+        assert.equal(requests.length, 0, JSON.stringify([msg, p]));
+        assert.ok(errors.length > 0);
+      }
+    });
+  });
+
+  describe('answer mode', function () {
+    it('reads the answer by message id and holds the read for the wait', async function () {
+      reply = (url) =>
+        answer(200, { id: 77, delivered: true, ask: { status: 'answered', answer: 'Hold' }, status_url: `${url}` });
+      const { msg, statuses } = await send({ payload: 77 }, { props: { mode: 'answer', wait: 300 } });
+      assert.equal(requests[0].method, 'GET');
+      assert.equal(requests[0].url, `${ADDRESS}/messages/77?wait=300`);
+      assert.equal(requests[0].body, undefined);
+      assert.deepEqual(msg.payload, { id: 77, delivered: true, ask: { status: 'answered', answer: 'Hold' } });
+      assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'answered' });
+    });
+
+    it('needs the message id in msg.payload', async function () {
+      const { errors } = await send({ payload: 'abc' }, { props: { mode: 'answer', wait: 0 } });
+      assert.equal(requests.length, 0);
+      assert.match(errors[0][0].message, /message id/);
+    });
+  });
 });

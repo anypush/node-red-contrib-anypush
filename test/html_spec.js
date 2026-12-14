@@ -57,7 +57,21 @@ describe('anypush.html', function () {
     assert.match(block, /channel: { value: '', type: 'anypush-channel', required: true }/);
     const form = template('anypush');
     const properties = defaultsOf(block);
-    assert.deepEqual(properties, ['name', 'channel', 'mode', 'title', 'priority', 'url']);
+    assert.deepEqual(properties, [
+      'name',
+      'channel',
+      'mode',
+      'title',
+      'priority',
+      'url',
+      'ring',
+      'image',
+      'choices',
+      'reply',
+      'defaultAnswer',
+      'expires',
+      'wait',
+    ]);
     for (const property of properties) {
       assert.match(form, new RegExp(`id="node-input-${property}"`), `no input for ${property}`);
     }
@@ -70,7 +84,7 @@ describe('anypush.html', function () {
       [...new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`).exec(form)[1].matchAll(/value="(\w+)"/g)].map(
         (m) => m[1],
       );
-    assert.deepEqual(values('node-input-mode'), ['message', 'status']);
+    assert.deepEqual(values('node-input-mode'), ['message', 'ask', 'answer', 'status']);
     assert.deepEqual(values('node-input-priority'), ['low', 'normal', 'high']);
   });
 

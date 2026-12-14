@@ -1,10 +1,10 @@
 # node-red-contrib-anypush
 
 [Node-RED](https://nodered.org) nodes for [anypush](https://anypush.app): send push notifications, and report a
-job's exit status, from a flow to an anypush channel on your Android phone.
+job's exit status, from a flow to an anypush channel on your Android phone or iPhone.
 
-anypush is an Android app (on Google Play as `app.anypush`).
-You make a channel in the app and copy its address. Free to start, no ads, Android 7 and up. Scripts and webhooks:
+anypush is an app for Android (on Google Play as `app.anypush`, Android 7 and up) and iPhone (on the App Store,
+iOS 15 and up). You make a channel in the app and copy its address. Free to start, no ads. Scripts and webhooks:
 https://anypush.app/webhooks.
 
 ## Prerequisites
@@ -51,7 +51,33 @@ Sends each incoming message to the channel. The **Send** field picks what `msg.p
 | `msg.url`, or the node's **URL** | an http or https link, opened when the notification is tapped |
 | `msg.idempotencyKey` (optional) | the same key on the same channel within a day sends once; anypush answers the first message again with `duplicate: true`. Set one per message if your flow retries. |
 
+| `msg.ring`, or the node's **Ring** | `true`: the phone rings, where the channel allows it, for what cannot wait |
+| `msg.image`, or the node's **Picture** | the https address of a PNG, JPEG or WebP picture of at most 5 MB, shown with the message |
+
 The request is `POST https://anypush.app/h/<token>` with a JSON body.
+
+**Send msg.payload as a question, with the answer**: asks the person a question on their phone, with answers to tap,
+a typed reply, or both. With a wait, the node holds the message until the answer comes, and the answer is in
+`msg.payload`.
+
+| Input | Becomes |
+| --- | --- |
+| `msg.payload` | the question, 1 to 4096 characters |
+| node **Answers**, or `msg.choices` (an array, or a string split at commas) | 2 to 8 answers to tap, each at most 32 characters |
+| node **Typed reply**, or `msg.reply` | `true`: the person may type an answer, alone or beside the answers to tap |
+| node **Default**, or `msg.default` | one of the answers: the answer when the question expires and nobody answered |
+| node **Expires**, or `msg.expires` | how long the question stays open, such as `30m` or `2h` (24 hours when empty, at most 7 days) |
+| node **Wait**, or `msg.wait` | seconds to hold the message for the answer, 0 to 900; with 0 the node returns at once |
+| `msg.ring`, `msg.image`, `msg.idempotencyKey` | as for a message; the key makes a retry wait on the same question |
+
+Output, when someone answered: `msg.payload` is `{"id": 2143, "answer": "Deploy", "timed_out": false, "ask": {...}}`.
+When the wait runs out, `timed_out` is `true` and there is no `answer` yet: the question stays open on the phone until
+it expires. A default applies only when the question expires, not when the wait runs out. Treat "no answer" as no.
+A typed reply is free text from a person: compare it, and do not run it as code or put it into a shell command.
+
+**Send msg.payload as a question's id, for its answer**: `msg.payload` is the `id` an ask returned; the node reads the
+answer, and holds the read for up to `msg.wait` seconds (0 to 900) when it has not come yet. The answer is in
+`msg.payload.ask.answer`.
 
 **Send msg.payload as a job status**:
 

@@ -55,17 +55,22 @@ module.exports = function (RED) {
         const answer = await channel.post(token, request);
 
         let text = node.mode === 'status' ? `status ${request.status} sent` : 'sent';
+        // anypush sends "answer": null while nobody has answered, so only a text counts as an answer.
+        const given = (value) => typeof value === 'string';
         if (node.mode === 'ask') {
-          const viaDefault = answer.ask && answer.ask.answered_via === 'default';
-          text = viaDefault
-            ? 'no answer in time, default used'
-            : answer.timed_out === true && answer.answer === undefined
-              ? 'asked, no answer yet'
-              : answer.answer !== undefined
-                ? 'answered'
-                : 'asked';
+          if (answer.ask && answer.ask.answered_via === 'default') {
+            text = 'no answer in time, default used';
+          } else if (given(answer.answer)) {
+            text = 'answered';
+          } else {
+            text = answer.timed_out === true ? 'asked, no answer yet' : 'asked';
+          }
         } else if (node.mode === 'answer') {
-          text = answer.ask && answer.ask.answer !== undefined ? 'answered' : 'no answer yet';
+          if (answer.ask && answer.ask.answered_via === 'default') {
+            text = 'no answer in time, default used';
+          } else {
+            text = answer.ask && given(answer.ask.answer) ? 'answered' : 'no answer yet';
+          }
         }
         if (answer.duplicate === true) {
           text = 'duplicate, not sent again';

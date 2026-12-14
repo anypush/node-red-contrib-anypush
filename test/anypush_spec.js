@@ -306,6 +306,22 @@ describe('anypush node', function () {
       assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'asked, no answer yet' });
     });
 
+    it('says no answer yet while an answer is null, in ask and answer mode', async function () {
+      reply = () => answer(200, { id: 9, delivered: false, ask: { status: 'waiting', answer: null, answered_via: null } });
+      const first = await send({ payload: '9' }, { props: { ...props, mode: 'answer', wait: 0 } });
+      assert.deepEqual(first.statuses.at(-1), { fill: 'green', shape: 'dot', text: 'no answer yet' });
+      await helper.unload();
+      reply = () => answer(200, { id: 9, answer: null, timed_out: true, ask: { status: 'waiting' } });
+      const second = await send({ payload: 'Deploy?' }, { props: { ...props, wait: 5 } });
+      assert.deepEqual(second.statuses.at(-1), { fill: 'green', shape: 'dot', text: 'asked, no answer yet' });
+    });
+
+    it('says the default was used when answer mode reads an expired question', async function () {
+      reply = () => answer(200, { id: 9, ask: { status: 'expired', answer: 'Hold', answered_via: 'default' } });
+      const { statuses } = await send({ payload: '9' }, { props: { ...props, mode: 'answer', wait: 0 } });
+      assert.deepEqual(statuses.at(-1), { fill: 'green', shape: 'dot', text: 'no answer in time, default used' });
+    });
+
     it('says when the default answered because the wait ran out', async function () {
       reply = () =>
         answer(200, { id: 9, answer: 'Hold', timed_out: true, ask: { status: 'expired', answered_via: 'default' } });
